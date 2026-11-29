@@ -43,22 +43,37 @@ struct ModelPickerView: View {
                 }
             }
             .font(.callout)
-        case let .downloading(fraction):
+        case let .downloading(fraction, note):
             VStack(alignment: .leading, spacing: 2) {
                 ProgressView(value: fraction)
-                Text("Downloading… \(Int(fraction * 100))%")
+                Text(note ?? "Downloading… \(Int(fraction * 100))%")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(note == nil ? Color.secondary : Color.orange)
             }
         case .ready:
             Label("Ready", systemImage: "checkmark.circle.fill")
                 .font(.callout)
                 .foregroundStyle(.green)
         case let .failed(message):
+            problemRow(message: message, color: .red, buttonTitle: "Try Again", model: model)
+        case let .damaged(message):
+            problemRow(message: message, color: .orange, buttonTitle: "Re-download", model: model)
+        }
+    }
+
+    /// Download failures and damaged files both resume the download, which
+    /// keeps every file already present and correct.
+    private func problemRow(message: String, color: Color, buttonTitle: String, model: ModelDescriptor) -> some View {
+        HStack(alignment: .top) {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.callout)
-                .foregroundStyle(.red)
-                .lineLimit(2)
+                .foregroundStyle(color)
+                .lineLimit(3)
+                .textSelection(.enabled)
+            Spacer()
+            Button(buttonTitle) {
+                Task { await modelManager.ensureDownloaded(model) }
+            }
         }
     }
 }

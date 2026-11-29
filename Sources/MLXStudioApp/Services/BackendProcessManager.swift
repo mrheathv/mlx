@@ -191,6 +191,7 @@ private extension BackendEvent {
         case let .progress(id, _, _, _): return id
         case let .modelLoading(id): return id
         case let .downloadProgress(id, _, _): return id
+        case let .downloadRetry(id, _, _, _, _): return id
         case let .downloadComplete(id): return id
         case let .result(id, _, _): return id
         case let .modelList(id, _): return id

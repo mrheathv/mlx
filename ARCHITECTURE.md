@@ -221,13 +221,38 @@ next step, which mflux propagates out of `generate_image`.
 
 ### Data flow — model download
 
-`ModelManager` sends `download`; the backend runs `huggingface_hub`'s
-`snapshot_download` into `~/Library/Application Support/MLXStudio/models/<model id>/`
-and reports progress by polling bytes on disk against the repo's total
-size. Only after a complete download does it write a
-`.mlxstudio-download-complete` marker; both sides treat a model as
-downloaded only if the marker exists, so an interrupted download shows as
-not downloaded and resumes (already-fetched files are reused) when retried.
+`ModelManager` sends `download`; the backend (`downloader.py`) downloads into
+`~/Library/Application Support/MLXStudio/models/<model id>/`:
+
+1. **Manifest.** Each attempt first fetches the repo's file list and sizes
+   from the Hub API.
+2. **Download.** `huggingface_hub`'s `snapshot_download` skips files it
+   already has and continues partial ones, so a retry — or clicking
+   Download again after quitting mid-way — picks up where it stopped. Its
+   10-second read timeout turns a dead connection into an error, not a hang.
+   Progress is the bytes actually allocated on disk against the manifest
+   total, capped at 100%.
+3. **Verify.** Every manifest file must exist locally at its listed size.
+   Bad files are deleted along with `huggingface_hub`'s per-file bookkeeping
+   (`.cache/huggingface/download/<file>.metadata`), so the next attempt
+   re-fetches exactly those.
+4. **Retry.** Network/server errors and failed verification are retried up
+   to 4 attempts, waiting 5, 15 and 45 s (shown under the progress bar as
+   "Connection problem — retrying…"). A missing or gated repo and
+   cancellation aren't retried. If every attempt fails, the model shows the
+   error with **Try Again**.
+5. **Mark complete.** Only then does the backend write
+   `.mlxstudio-download-complete`, containing the verified manifest. Both
+   sides treat a model as downloaded only if that marker exists.
+
+Before loading a model, the backend re-checks the local files against the
+manifest in its marker (no network needed). If anything is missing or the
+wrong size — or mflux hits a missing file while loading — it removes the
+marker and returns `model_files_damaged`; the app shows the model as
+damaged with **Re-download**, which resumes the download and so fetches only
+what's wrong. Markers written before this format are empty and skip the
+offline check (the load-time checkpoint check still applies). File contents
+aren't hashed: a same-size corrupt file would surface at load time instead.
 
 ### Data flow — editing a photo
 

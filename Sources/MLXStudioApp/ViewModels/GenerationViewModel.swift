@@ -150,8 +150,11 @@ final class GenerationViewModel: ObservableObject {
                         phase = .finishing
                         persist(images: images, request: request, generationSeconds: generationSeconds)
                         phase = .idle
-                    case let .failed(_, message):
+                    case let .failed(code, message):
                         phase = .failed(message: message)
+                        if code == "model_files_damaged" {
+                            modelManager.markDamaged(modelId: request.modelId, message: message)
+                        }
                     }
                 }
             } catch {

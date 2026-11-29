@@ -93,6 +93,7 @@ def test_events_are_single_line_json():
         protocol.progress_event("i", 1, 2, 0.1),
         protocol.model_loading_event("i"),
         protocol.download_progress_event("i", 1, 2),
+        protocol.download_retry_event("i", 2, 4, 5.0, "connection reset"),
         protocol.download_complete_event("i"),
         protocol.result_event("i", [], 0.0),
         protocol.model_list_event("i", ["a", "b"]),
@@ -124,3 +125,11 @@ def test_generate_with_source_image_is_an_edit():
 def test_source_image_must_be_a_string():
     with pytest.raises(protocol.ProtocolError):
         protocol.parse_command(_generate_payload(source_image=42))
+
+
+def test_download_retry_event_shape():
+    payload = json.loads(protocol.download_retry_event("dl-1", 2, 4, 5.0, "connection reset"))
+    assert payload == {
+        "type": "download_retry", "id": "dl-1", "attempt": 2, "max_attempts": 4,
+        "delay_s": 5.0, "reason": "connection reset",
+    }

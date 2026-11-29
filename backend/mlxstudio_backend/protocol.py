@@ -114,6 +114,13 @@ def download_progress_event(request_id: str, bytes_done: int, bytes_total: int) 
     })
 
 
+def download_retry_event(request_id: str, attempt: int, max_attempts: int, delay_s: float, reason: str) -> str:
+    return _encode({
+        "type": "download_retry", "id": request_id, "attempt": attempt,
+        "max_attempts": max_attempts, "delay_s": delay_s, "reason": reason,
+    })
+
+
 def download_complete_event(request_id: str) -> str:
     return _encode({"type": "download_complete", "id": request_id})
 

@@ -98,6 +98,20 @@ final class BackendMessagesTests: XCTestCase {
         XCTAssertEqual(message, "nope")
     }
 
+    func testDecodesDownloadRetryEvent() throws {
+        let id = UUID()
+        let line = #"{"type":"download_retry","id":"\#(id.uuidString)","attempt":2,"max_attempts":4,"delay_s":5.0,"reason":"connection reset"}"#
+        let event = try JSONDecoder().decode(BackendEvent.self, from: Data(line.utf8))
+        guard case let .downloadRetry(eventId, attempt, maxAttempts, delay, reason) = event else {
+            return XCTFail("expected .downloadRetry, got \(event)")
+        }
+        XCTAssertEqual(eventId, id)
+        XCTAssertEqual(attempt, 2)
+        XCTAssertEqual(maxAttempts, 4)
+        XCTAssertEqual(delay, 5.0)
+        XCTAssertEqual(reason, "connection reset")
+    }
+
     func testDecodesReadyEvent() throws {
         let event = try JSONDecoder().decode(BackendEvent.self, from: Data(#"{"type":"ready"}"#.utf8))
         guard case .ready = event else { return XCTFail("expected .ready, got \(event)") }

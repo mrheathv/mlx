@@ -13,6 +13,7 @@ least logged to stderr for debugging, not to silently gate the request.
 """
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
@@ -26,10 +27,24 @@ from .models import UnknownModelError, get_model
 
 Emit = Callable[[str], None]
 
-# Written only after a download finishes, so an interrupted download isn't
-# mistaken for a usable model. The Swift side (ModelManager) checks the
-# same filename.
+# Written only after a download finishes and verifies, so an interrupted
+# download isn't mistaken for a usable model. The Swift side (ModelManager)
+# checks the same filename. Contents: {"repo": ..., "files": {path: size}},
+# the verified manifest, so files can be re-checked offline before loading.
+# (Markers from before this format are empty and skip that check.)
 DOWNLOAD_COMPLETE_MARKER = ".mlxstudio-download-complete"
+
+
+def _write_marker(weights_dir: Path, repo_id: str, manifest: dict[str, int]) -> None:
+    (weights_dir / DOWNLOAD_COMPLETE_MARKER).write_text(json.dumps({"repo": repo_id, "files": manifest}))
+
+
+def _local_file_problems(weights_dir: Path) -> list[str]:
+    try:
+        manifest = json.loads((weights_dir / DOWNLOAD_COMPLETE_MARKER).read_text())["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return list(downloader.verify_files(weights_dir, manifest).values())
 
 
 class GenerationCancelled(Exception):
@@ -121,6 +136,10 @@ class Server:
             with self._lock:
                 key = (spec.id, editing)
                 if self._active_key != key:
+                    problems = _local_file_problems(weights_dir)
+                    if problems:
+                        self._mark_damaged(spec, weights_dir, problems, cmd.id, emit)
+                        return
                     emit(protocol.model_loading_event(cmd.id))
                     if self._active_engine is not None:
                         self._active_engine.unload()
@@ -128,7 +147,11 @@ class Server:
                         self._active_key = None
                     engine = _engine_for(spec.engine)
                     load_start = time.monotonic()
-                    engine.load(spec, weights_dir, editing=editing)
+                    try:
+                        engine.load(spec, weights_dir, editing=editing)
+                    except FileNotFoundError as exc:
+                        self._mark_damaged(spec, weights_dir, [str(exc)], cmd.id, emit)
+                        return
                     mode = " for editing" if editing else ""
                     _log(f"loaded {spec.id}{mode} in {time.monotonic() - load_start:.1f}s")
                     self._active_engine = engine
@@ -194,16 +217,35 @@ class Server:
         def on_progress(done: int, total: int) -> None:
             emit(protocol.download_progress_event(cmd.id, done, total))
 
+        def on_retry(attempt: int, max_attempts: int, delay_s: float, reason: str) -> None:
+            _log(f"download of {spec.id} failed ({reason}); attempt {attempt}/{max_attempts} in {delay_s:.0f}s")
+            emit(protocol.download_retry_event(cmd.id, attempt, max_attempts, delay_s, reason))
+
         try:
-            downloader.download(spec.hf_repo, destination, on_progress, cancel_event)
+            result = downloader.download(spec.hf_repo, destination, on_progress, cancel_event, on_retry)
+        except downloader.DownloadCancelled:
+            emit(protocol.error_event("cancelled", "Download was cancelled.", cmd.id))
+            return
         except downloader.DownloadError as exc:
             emit(protocol.error_event("download_failed", str(exc), cmd.id))
             return
         finally:
             self._cancel_events.pop(cmd.id, None)
 
-        (destination / DOWNLOAD_COMPLETE_MARKER).touch()
+        _write_marker(destination, spec.hf_repo, result.manifest)
         emit(protocol.download_complete_event(cmd.id))
+
+    def _mark_damaged(self, spec, weights_dir: Path, problems: list[str], request_id: str, emit: Emit) -> None:
+        """Un-marks the model as downloaded, so the app offers a re-download,
+        which fetches only what's missing or wrong."""
+        (weights_dir / DOWNLOAD_COMPLETE_MARKER).unlink(missing_ok=True)
+        _log(f"{spec.id} files are damaged: {'; '.join(problems[:5])}")
+        emit(protocol.error_event(
+            "model_files_damaged",
+            f"Some of {spec.display_name}'s files are missing or damaged "
+            f"({len(problems)} problem(s), e.g. {problems[0]}). Re-download it to fix this.",
+            request_id,
+        ))
 
     # -- cancel ---------------------------------------------------------
 

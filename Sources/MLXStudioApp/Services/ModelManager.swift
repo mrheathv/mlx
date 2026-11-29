@@ -11,9 +11,13 @@ import Foundation
 final class ModelManager: ObservableObject {
     enum DownloadState: Equatable {
         case notDownloaded
-        case downloading(fractionComplete: Double)
+        /// `note` is set while the backend waits to retry a failed attempt.
+        case downloading(fractionComplete: Double, note: String?)
         case ready
         case failed(message: String)
+        /// Was downloaded, but files have since gone missing or bad; a
+        /// re-download fetches only what's wrong.
+        case damaged(message: String)
     }
 
     @Published private(set) var catalog: [ModelDescriptor] = []
@@ -56,15 +60,28 @@ final class ModelManager: ObservableObject {
         return FileManager.default.fileExists(atPath: marker.path) ? .ready : .notDownloaded
     }
 
+    /// Called when the backend finds a downloaded model's files damaged; it
+    /// has already removed the download-complete marker.
+    func markDamaged(modelId: String, message: String) {
+        downloadStates[modelId] = .damaged(message: message)
+    }
+
     func ensureDownloaded(_ model: ModelDescriptor) async {
-        if case .ready = downloadStates[model.id] { return }
-        downloadStates[model.id] = .downloading(fractionComplete: 0)
+        switch downloadStates[model.id] ?? .notDownloaded {
+        case .ready, .downloading: return
+        case .notDownloaded, .failed, .damaged: break
+        }
+        var fraction = 0.0
+        downloadStates[model.id] = .downloading(fractionComplete: 0, note: nil)
         do {
             for try await update in client.download(modelId: model.id) {
                 switch update {
                 case let .progress(done, total):
-                    let fraction = total > 0 ? Double(done) / Double(total) : 0
-                    downloadStates[model.id] = .downloading(fractionComplete: fraction)
+                    fraction = total > 0 ? Double(done) / Double(total) : 0
+                    downloadStates[model.id] = .downloading(fractionComplete: fraction, note: nil)
+                case let .retrying(attempt, maxAttempts, delaySeconds, _):
+                    let note = "Connection problem — retrying in \(Int(delaySeconds)) s (attempt \(attempt) of \(maxAttempts))…"
+                    downloadStates[model.id] = .downloading(fractionComplete: fraction, note: note)
                 case .completed:
                     downloadStates[model.id] = .ready
                 case let .failed(_, message):

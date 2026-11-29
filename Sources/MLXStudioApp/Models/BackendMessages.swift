@@ -82,6 +82,8 @@ enum BackendEvent {
     case progress(id: UUID, step: Int, totalSteps: Int, elapsedSeconds: Double)
     case modelLoading(id: UUID)
     case downloadProgress(id: UUID, bytesDone: Int64, bytesTotal: Int64)
+    /// An attempt failed; the backend retries after `delaySeconds`.
+    case downloadRetry(id: UUID, attempt: Int, maxAttempts: Int, delaySeconds: Double, reason: String)
     case downloadComplete(id: UUID)
     case result(id: UUID, images: [ImageResult], generationSeconds: Double)
     case modelList(id: UUID, modelIds: [String])
@@ -93,6 +95,7 @@ extension BackendEvent: Decodable {
     private enum CodingKeys: String, CodingKey {
         case type, id, step, totalSteps = "total_steps", elapsedSeconds = "elapsed_s"
         case bytesDone = "bytes_done", bytesTotal = "bytes_total"
+        case attempt, maxAttempts = "max_attempts", delaySeconds = "delay_s", reason
         case images, generationSeconds = "generation_seconds"
         case modelIds = "model_ids"
         case code, message
@@ -127,6 +130,14 @@ extension BackendEvent: Decodable {
                 id: try requireId(),
                 bytesDone: try container.decode(Int64.self, forKey: .bytesDone),
                 bytesTotal: try container.decode(Int64.self, forKey: .bytesTotal)
+            )
+        case "download_retry":
+            self = .downloadRetry(
+                id: try requireId(),
+                attempt: try container.decode(Int.self, forKey: .attempt),
+                maxAttempts: try container.decode(Int.self, forKey: .maxAttempts),
+                delaySeconds: try container.decode(Double.self, forKey: .delaySeconds),
+                reason: try container.decode(String.self, forKey: .reason)
             )
         case "download_complete":
             self = .downloadComplete(id: try requireId())

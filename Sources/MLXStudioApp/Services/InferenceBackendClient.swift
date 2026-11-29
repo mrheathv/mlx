@@ -12,6 +12,7 @@ enum GenerationUpdate {
 
 enum DownloadUpdate {
     case progress(bytesDone: Int64, bytesTotal: Int64)
+    case retrying(attempt: Int, maxAttempts: Int, delaySeconds: Double, reason: String)
     case completed
     case failed(code: String, message: String)
 }
@@ -57,6 +58,8 @@ final class InferenceBackendClient {
             switch event {
             case let .downloadProgress(_, done, total):
                 return .progress(bytesDone: done, bytesTotal: total)
+            case let .downloadRetry(_, attempt, maxAttempts, delay, reason):
+                return .retrying(attempt: attempt, maxAttempts: maxAttempts, delaySeconds: delay, reason: reason)
             case .downloadComplete:
                 return .completed
             case let .error(_, code, message):
