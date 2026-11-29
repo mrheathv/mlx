@@ -41,11 +41,54 @@ final class GenerationParametersTests: XCTestCase {
         XCTAssertFalse(params.seedLocked)
     }
 
-    func testAspectRatioDimensionsAreMultiplesOf16() {
+    func testEverySizeIsAMultipleOf16() {
         for preset in AspectRatioPreset.allCases {
-            let dims = preset.dimensions()
-            XCTAssertEqual(dims.width % 16, 0, "\(preset) width not aligned")
-            XCTAssertEqual(dims.height % 16, 0, "\(preset) height not aligned")
+            for size in SizePreset.allCases {
+                let dims = preset.dimensions(size)
+                XCTAssertEqual(dims.width % 16, 0, "\(preset) \(size) width not aligned")
+                XCTAssertEqual(dims.height % 16, 0, "\(preset) \(size) height not aligned")
+            }
         }
+    }
+
+    func testStandardKeepsThePreviousDimensions() {
+        // History entries saved before sizes existed must still map to a preset.
+        XCTAssertTrue(AspectRatioPreset.square.dimensions(.standard) == (1024, 1024))
+        XCTAssertTrue(AspectRatioPreset.portrait.dimensions(.standard) == (896, 1152))
+        XCTAssertTrue(AspectRatioPreset.landscape.dimensions(.standard) == (1152, 896))
+        XCTAssertTrue(AspectRatioPreset.widescreen.dimensions(.standard) == (1280, 720))
+    }
+
+    func testDraftAndLargeDimensions() {
+        XCTAssertTrue(AspectRatioPreset.square.dimensions(.draft) == (768, 768))
+        XCTAssertTrue(AspectRatioPreset.widescreen.dimensions(.draft) == (960, 544))
+        XCTAssertTrue(AspectRatioPreset.square.dimensions(.large) == (1536, 1536))
+        XCTAssertTrue(AspectRatioPreset.portrait.dimensions(.large) == (1344, 1728))
+        XCTAssertTrue(AspectRatioPreset.widescreen.dimensions(.large) == (1920, 1088))
+    }
+
+    func testDimensionsMapBackToExactlyOnePreset() {
+        for preset in AspectRatioPreset.allCases {
+            for size in SizePreset.allCases {
+                let dims = preset.dimensions(size)
+                let match = AspectRatioPreset.preset(width: dims.width, height: dims.height)
+                XCTAssertEqual(match?.0, preset)
+                XCTAssertEqual(match?.1, size)
+            }
+        }
+        XCTAssertNil(AspectRatioPreset.preset(width: 1000, height: 1000))
+    }
+
+    func testMemoryEstimateGrowsOnlyAboveOneMegapixel() {
+        let model = ModelDescriptor(
+            id: "m", displayName: "m", tier: .fast, engine: .mflux, family: "flux2_klein", hfRepo: "x/y",
+            approxDownloadGB: 4.8, approxRuntimeRAMGB: 8, supportsGuidanceScale: false,
+            supportsNegativePrompt: false, defaultSteps: 4, maxRecommendedSteps: 8, defaultGuidance: 1.0,
+            defaultWidth: 1024, defaultHeight: 1024
+        )
+        XCTAssertEqual(MemoryGuard.estimatedRuntimeGB(model: model, width: 768, height: 768), 8)
+        let large = MemoryGuard.estimatedRuntimeGB(model: model, width: 1536, height: 1536)
+        XCTAssertEqual(large, 8 + (1536.0 * 1536 / 1_000_000 - 1) * MemoryGuard.gbPerExtraMegapixel, accuracy: 0.001)
+        XCTAssertGreaterThan(large, 9.4)
     }
 }

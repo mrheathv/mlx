@@ -41,10 +41,22 @@ struct PromptFormView: View {
                     }
                 }
 
-                Picker("Aspect ratio", selection: aspectRatioBinding) {
+                Picker("Shape", selection: shapeBinding) {
                     ForEach(AspectRatioPreset.allCases) { preset in
                         Text(preset.rawValue).tag(preset)
                     }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker("Size", selection: sizeBinding) {
+                        ForEach(SizePreset.allCases) { size in
+                            Text(size.rawValue).tag(size)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("\(generationViewModel.parameters.width) × \(generationViewModel.parameters.height) px")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Stepper(
@@ -96,19 +108,32 @@ struct PromptFormView: View {
         }
     }
 
-    private var aspectRatioBinding: Binding<AspectRatioPreset> {
+    /// Shape and size are both derived from the stored width/height, so
+    /// reusing a past generation's settings shows the right selections.
+    private var currentPreset: (AspectRatioPreset, SizePreset) {
+        AspectRatioPreset.preset(
+            width: generationViewModel.parameters.width,
+            height: generationViewModel.parameters.height
+        ) ?? (.square, .standard)
+    }
+
+    private func apply(_ aspect: AspectRatioPreset, _ size: SizePreset) {
+        let dims = aspect.dimensions(size)
+        generationViewModel.parameters.width = dims.width
+        generationViewModel.parameters.height = dims.height
+    }
+
+    private var shapeBinding: Binding<AspectRatioPreset> {
         Binding(
-            get: {
-                AspectRatioPreset.allCases.first {
-                    let dims = $0.dimensions()
-                    return dims.width == generationViewModel.parameters.width && dims.height == generationViewModel.parameters.height
-                } ?? .square
-            },
-            set: { preset in
-                let dims = preset.dimensions()
-                generationViewModel.parameters.width = dims.width
-                generationViewModel.parameters.height = dims.height
-            }
+            get: { currentPreset.0 },
+            set: { apply($0, currentPreset.1) }
+        )
+    }
+
+    private var sizeBinding: Binding<SizePreset> {
+        Binding(
+            get: { currentPreset.1 },
+            set: { apply(currentPreset.0, $0) }
         )
     }
 }

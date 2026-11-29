@@ -2,8 +2,8 @@
 
 A native macOS SwiftUI app for local, on-device image generation on Apple
 Silicon, with three switchable models — FLUX.2 [klein] 4B, FLUX.2 [klein] 9B
-and Z-Image Turbo — all running through MLX on the GPU (using the M5's GPU
-Neural Accelerators on macOS 26.2+). No cloud calls beyond downloading
+and Z-Image Turbo — all running through MLX on the GPU (using the GPU
+Neural Accelerators of M5-or-later chips on macOS 26.2+). No cloud calls beyond downloading
 Python packages and model weights.
 
 See **[ARCHITECTURE.md](ARCHITECTURE.md)** for the design: why a Python/MLX
@@ -37,7 +37,7 @@ Homebrew or a virtualenv:
 If something fails, **Help → Show Logs in Finder** opens
 `~/Library/Logs/MLXStudio/` — `setup.log` and `backend.log` contain the
 details (Python tracebacks included). The first lines of `backend.log` after
-each launch say whether the M5 GPU Neural Accelerators are in use, and every
+each launch say whether the GPU Neural Accelerators are in use, and every
 generation logs its seconds per step.
 
 The DMG is ad-hoc signed, which is fine on the Mac that built it. If you

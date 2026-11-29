@@ -1,4 +1,4 @@
-"""Reports whether MLX can use the M5 GPU's Neural Accelerators, so the
+"""Reports whether MLX can use the GPU Neural Accelerators (M5 and later), so the
 backend log shows it rather than us assuming it.
 
 Mirrors MLX's own rule (`is_nax_available` in mlx/backend/metal/device.cpp,
@@ -47,7 +47,7 @@ def neural_accelerator_status(
         gen, gpu_class = generation
         required = 18 if gpu_class == "p" else 17
         if gen < required:
-            reasons.append(f"GPU generation {gen} has no Neural Accelerators (needs {required}+, i.e. M5)")
+            reasons.append(f"GPU generation {gen} has no Neural Accelerators (needs {required}+, i.e. M5 or later)")
     if metal_wheel_tag is not None and "macosx_26" not in metal_wheel_tag:
         reasons.append(f"installed MLX build ({metal_wheel_tag}) is not the macOS 26 build")
     if reasons:
@@ -81,5 +81,5 @@ def runtime_report() -> str:
     return (
         f"MLX {mx.__version__}, macOS {macos or 'unknown'}, "
         f"GPU {info.get('device_name', '?')} ({architecture or '?'}); "
-        f"M5 Neural Accelerators: {'ACTIVE' if active else 'inactive'} ({why})"
+        f"GPU Neural Accelerators: {'ACTIVE' if active else 'inactive'} ({why})"
     )

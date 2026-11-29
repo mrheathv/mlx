@@ -40,14 +40,56 @@ enum AspectRatioPreset: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// (width, height) at a ~1024px-long-edge budget, rounded to multiples
-    /// of 16 as most MLX diffusion VAEs expect.
-    func dimensions() -> (width: Int, height: Int) {
+    /// (width, height) for this shape at `size`. Standard is ~1 megapixel,
+    /// the resolution these models are tuned for; other sizes scale both
+    /// edges and round to a multiple of 16, which the models' latent
+    /// packing requires.
+    func dimensions(_ size: SizePreset = .standard) -> (width: Int, height: Int) {
+        let standard: (width: Int, height: Int)
         switch self {
-        case .square: return (1024, 1024)
-        case .portrait: return (896, 1152)
-        case .landscape: return (1152, 896)
-        case .widescreen: return (1280, 720)
+        case .square: standard = (1024, 1024)
+        case .portrait: standard = (896, 1152)
+        case .landscape: standard = (1152, 896)
+        case .widescreen: standard = (1280, 720)
+        }
+        func scaled(_ edge: Int) -> Int {
+            Int((Double(edge) * size.scale / 16).rounded()) * 16
+        }
+        return (scaled(standard.width), scaled(standard.height))
+    }
+
+    /// The (shape, size) pair that produces exactly these dimensions, if any.
+    /// History entries from before sizes existed are all Standard, so they
+    /// still match.
+    static func preset(width: Int, height: Int) -> (AspectRatioPreset, SizePreset)? {
+        for aspect in allCases {
+            for size in SizePreset.allCases {
+                let dims = aspect.dimensions(size)
+                if dims.width == width && dims.height == height {
+                    return (aspect, size)
+                }
+            }
+        }
+        return nil
+    }
+}
+
+enum SizePreset: String, CaseIterable, Identifiable {
+    case draft = "Draft"
+    case standard = "Standard"
+    case large = "Large"
+
+    var id: String { rawValue }
+
+    /// Edge-length multiplier relative to Standard. Pixel count, and so
+    /// roughly generation time, scales with its square: Draft ~0.56×,
+    /// Large ~2.25× (more in practice, since attention cost grows faster
+    /// than pixel count).
+    var scale: Double {
+        switch self {
+        case .draft: return 0.75
+        case .standard: return 1.0
+        case .large: return 1.5
         }
     }
 }

@@ -5,9 +5,10 @@ Silicon using MLX, with three switchable models (FLUX.2 [klein] 4B,
 FLUX.2 [klein] 9B, Z-Image Turbo), generation history, and on-demand model
 downloads. No cloud inference, ever.
 
-Target hardware for dev/test: MacBook Air, M5, 24GB unified memory, fanless.
-Every design choice below is made against that ceiling, not against a Mac
-Studio with 128GB and active cooling.
+Designed against a MacBook Air (M5, 24GB unified memory, fanless) and now
+running on a Mac mini (M6, 32GB, actively cooled). The constraints below
+were set by the tighter of the two machines; on the Mac mini, memory and
+throttling have more headroom.
 
 ## 1. Inference backend: Python/MLX child process, not mlx-swift bindings
 
@@ -38,14 +39,14 @@ already correct and maintained.
 
 The brief ruled out Core ML conversion pipelines, and the hardware agrees:
 
-- On the M5, the hardware that accelerates these models is the **Neural
+- On M5 and later chips, the hardware that accelerates these models is the **Neural
   Accelerators built into each GPU core**, not the separate Neural Engine
   (ANE). MLX uses them from v0.30 on: its Metal backend has dedicated
   "NAX" kernels for matrix multiplies, attention, and quantized matmuls
   with scales and biases — exactly what our 4-bit models run. Verified in
   MLX's source (`is_nax_available()` in `mlx/backend/metal/device.cpp`):
   they're used when macOS is 26.2+ and the GPU architecture generation is
-  17+ (M5). Only MLX's macOS 26 build (`mlx-metal` wheel tagged
+  17+ (M5 or later). Only MLX's macOS 26 build (`mlx-metal` wheel tagged
   `macosx_26_0`) contains them; `uv` installs that build on macOS 26.
   Apple's machine-learning research blog reports FLUX running over 3.8×
   faster on M5 than M4 with this path.
@@ -56,11 +57,11 @@ The brief ruled out Core ML conversion pipelines, and the hardware agrees:
   diffusion transformers with large attention and LLM text encoders are a
   poor fit, and every new model would need its own conversion pipeline.
 
-So the app doesn't target the ANE, but it does use the M5's neural
+So the app doesn't target the ANE, but it does use the GPU's neural
 hardware — provided MLX ≥ 0.30 and macOS ≥ 26.2. Because that can't be
 verified from a Linux build environment, the backend logs it on every
 start (`diagnostics.py`, mirroring MLX's rule), e.g.
-`M5 Neural Accelerators: ACTIVE`, or which condition failed. It also logs
+`GPU Neural Accelerators: ACTIVE`, or which condition failed. It also logs
 seconds-per-step for every generation.
 
 ### Why a pipe, not a local socket
@@ -99,7 +100,7 @@ first (the UI shows "Loading model…", distinct from "Generating…").
 
 Download and RAM figures are estimates from parameter counts and mflux's
 published measurements, used by the memory warning (§4); they need
-confirming on the M5. All three are guidance-distilled, so the UI hides
+confirming on real hardware. All three are guidance-distilled, so the UI hides
 the guidance slider and negative prompt (FLUX.2 klein's `generate_image`
 doesn't take a negative prompt at all).
 
@@ -117,13 +118,13 @@ defaults:
 
 - **FLUX 3 Image Klein** (Oct 2026, newest from BFL; strongest text
   rendering): 16 steps, ~18 GB peak measured at 4-bit before mflux's
-  lower-memory VAE decode — worth adding once measured on the M5.
+  lower-memory VAE decode — worth adding once measured on real hardware.
 - **Krea 2 Turbo** (Jun 2026, 12B, 8 steps): good style range; bigger.
 - **Qwen-Image 2.1**: 27 GB peak even at 8-bit — too big for 24 GB.
 
 Stable Diffusion 3.5 (in the original brief) was dropped earlier: its only
 MLX implementation, DiffusionKit, pins `mlx==0.17.3`, which can't share an
-environment with mflux (and would forgo the M5 Neural Accelerators).
+environment with mflux (and would forgo the GPU Neural Accelerators).
 
 ### How the checkpoints were verified
 
@@ -232,8 +233,16 @@ not downloaded and resumes (already-fetched files are reused) when retried.
 
 - **Memory**: `MemoryGuard` reads free + inactive pages via
   `host_statistics64` and compares them with the model's estimate plus a
-  4 GB reserve for macOS and the app. A shortfall shows a warning with an
-  informed "Try Anyway", never a silent hang.
+  4 GB reserve for macOS and the app. The registry's estimates assume
+  ~1 megapixel; above that the estimate adds ~1.1 GB per extra megapixel
+  (from mflux's published FLUX.2 klein peaks: 7.2 GB at 1024² vs 10.4 GB
+  at 2048²). A shortfall shows a warning with an informed "Try Anyway",
+  never a silent hang.
+- **Image size**: Shape (1:1, 3:4, 4:3, 16:9) and Size (Draft 0.75×,
+  Standard ~1 MP, Large 1.5× edge length) presets instead of free-form
+  dimensions, since the models need multiples of 16 and look best near the
+  resolution they were tuned for. Large is ~2.3 MP, so it takes noticeably
+  longer than 2.25× Standard (attention cost grows faster than pixels).
 - **No active cooling**: the UI never promises a duration. It shows steps
   and elapsed time. Batches run sequentially, so a throttled image late in
   a batch doesn't hold back earlier ones. The lineup favors low step
@@ -290,7 +299,7 @@ from the repo's `backend/` directory, preferring `backend/.venv`.
   `uv` setup commands; checkpoint layouts and the engine's calls against
   real mflux 0.24 code. Not verified: real generation, actual Neural
   Accelerator use, memory and thermal behavior — the startup and
-  per-generation log lines exist to measure those on the M5.
+  per-generation log lines exist to measure those on real hardware.
 - **Checkpoint repos weren't inspected directly** (Hugging Face is blocked
   from the build environment); the load-time check covers this.
 - **Memory estimates** in the registry are reasoned, not measured.

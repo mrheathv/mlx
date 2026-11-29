@@ -20,13 +20,21 @@ struct MemoryGuard {
     }
 
     /// Fixed headroom reserved for macOS + the app's own (non-model) memory.
-    /// Conservative on purpose for a fanless machine where swapping/thermal
-    /// pressure is worse, not just slower.
     var reservedSystemGB: Double = 4.0
 
-    func assess(model: ModelDescriptor) -> Assessment {
+    /// Extra memory per megapixel above the ~1 MP the registry's estimates
+    /// assume. From mflux's published FLUX.2 klein measurements: peak 7.2 GB
+    /// at 1024×1024 vs 10.4 GB at 2048×2048, i.e. ~1.07 GB per extra MP.
+    static let gbPerExtraMegapixel = 1.1
+
+    static func estimatedRuntimeGB(model: ModelDescriptor, width: Int, height: Int) -> Double {
+        let megapixels = Double(width * height) / 1_000_000
+        return model.approxRuntimeRAMGB + max(0, megapixels - 1) * gbPerExtraMegapixel
+    }
+
+    func assess(model: ModelDescriptor, width: Int, height: Int) -> Assessment {
         let availableGB = Self.currentFreeMemoryGB()
-        let requiredGB = model.approxRuntimeRAMGB + reservedSystemGB
+        let requiredGB = Self.estimatedRuntimeGB(model: model, width: width, height: height) + reservedSystemGB
         return Assessment(
             isLikelyToFit: availableGB >= requiredGB,
             estimatedRequiredGB: requiredGB,

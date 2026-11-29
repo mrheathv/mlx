@@ -43,9 +43,13 @@ final class GenerationViewModel: ObservableObject {
         parameters = entry.parameters
     }
 
+    /// Steps and guidance are model-specific, so they reset to the new
+    /// model's defaults; shape, size, batch size and seed carry over.
     func onModelSelected() {
         guard let model = modelManager.selectedModel else { return }
-        parameters = GenerationParameters.defaults(for: model)
+        let defaults = GenerationParameters.defaults(for: model)
+        parameters.steps = defaults.steps
+        parameters.guidanceScale = defaults.guidanceScale
     }
 
     var canSubmit: Bool {
@@ -60,7 +64,7 @@ final class GenerationViewModel: ObservableObject {
         guard let model = modelManager.selectedModel else { return }
 
         if !forceIgnoreMemoryWarning {
-            let assessment = memoryGuard.assess(model: model)
+            let assessment = memoryGuard.assess(model: model, width: parameters.width, height: parameters.height)
             if !assessment.isLikelyToFit {
                 pendingMemoryWarning = assessment
                 return
