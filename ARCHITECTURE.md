@@ -229,6 +229,37 @@ size. Only after a complete download does it write a
 downloaded only if the marker exists, so an interrupted download shows as
 not downloaded and resumes (already-fetched files are reused) when retried.
 
+### Data flow — editing a photo
+
+Supported by the FLUX.2 [klein] models (`supportsEditing` in the
+registry); Z-Image Turbo only offers looser image-to-image restyling, so it
+isn't offered for editing.
+
+1. The user picks a photo (Choose Photo… or drag-and-drop onto the form).
+   `SourceImageImporter` decodes it with ImageIO — so HEIC, which mflux's
+   Pillow can't read, works — applies EXIF orientation, caps the long edge
+   at 2048 px, and writes a PNG into
+   `~/Library/Application Support/MLXStudio/EditSources/`. The output Shape
+   switches to the preset nearest the photo's aspect ratio (the Size
+   choice is kept); 2:3, 3:2 and 9:16 exist mainly so camera photos and
+   phone screenshots keep their shape.
+2. The `generate` command carries `source_image` (that PNG's path); the
+   prompt is the edit instruction.
+3. The backend loads mflux's `Flux2KleinEdit` instead of `Flux2Klein`.
+   Same weights and initializer (so the checkpoint check applies
+   unchanged), but the edit class can't generate without a reference
+   image — its predict step concatenates `None` — so the server tracks
+   (model, editing) as the loaded state and switching modes is a reload,
+   reported as "Loading model…". mflux encodes the photo at its own aspect
+   ratio, downscaled to at most 1 MP; the output size is `width`/`height`.
+   No `image_strength` is passed, so the full step schedule runs.
+4. History entries store `sourceImageFilename`; the detail view shows the
+   original, Reuse Settings restores it, and the original is deleted with
+   the last entry that uses it (batches share one).
+
+The memory estimate adds the reference photo's tokens (up to mflux's 1 MP
+cap) on top of the output size.
+
 ## 4. Handling the hardware constraints
 
 - **Memory**: `MemoryGuard` reads free + inactive pages via
@@ -306,10 +337,11 @@ from the repo's `backend/` directory, preferring `backend/.venv`.
 
 ## 7. Out of scope (future work)
 
-From the brief: image-to-image, inpainting, outpainting, ControlNet/LoRA,
-upscaling, iCloud sync, and any network feature beyond model downloads.
-FLUX.2 klein supports image editing, which makes it a natural base for
-image-to-image later. Also deferred: FLUX 3 Image Klein as an option once
+From the brief: inpainting, outpainting, ControlNet/LoRA, upscaling,
+iCloud sync, and any network feature beyond model downloads. (Photo
+editing with FLUX.2 klein is implemented, above; strength-based
+image-to-image and multiple reference images — klein supports several —
+are not.) Also deferred: FLUX 3 Image Klein as an option once
 measured, an app icon, Developer ID signing/notarization, keeping more
 than one model resident, and generating `models.json` from the Python
 registry at build time (a test keeps them in sync for now).

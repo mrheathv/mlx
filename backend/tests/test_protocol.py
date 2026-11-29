@@ -100,3 +100,27 @@ def test_events_are_single_line_json():
     ):
         assert "\n" not in line
         json.loads(line)  # doesn't raise
+
+
+def _generate_payload(**extra):
+    payload = {
+        "type": "generate", "id": "e1", "model": "flux2-klein-4b-4bit",
+        "prompt": "make it snow", "negative_prompt": "", "steps": 4, "guidance": 1.0,
+        "seed": 1, "width": 1024, "height": 768, "batch_size": 1, "output_dir": "/tmp/out",
+    }
+    payload.update(extra)
+    return json.dumps(payload)
+
+
+def test_generate_without_source_image_is_plain_text_to_image():
+    assert protocol.parse_command(_generate_payload()).source_image is None
+
+
+def test_generate_with_source_image_is_an_edit():
+    command = protocol.parse_command(_generate_payload(source_image="/tmp/photo.png"))
+    assert command.source_image == "/tmp/photo.png"
+
+
+def test_source_image_must_be_a_string():
+    with pytest.raises(protocol.ProtocolError):
+        protocol.parse_command(_generate_payload(source_image=42))

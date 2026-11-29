@@ -27,14 +27,23 @@ struct MemoryGuard {
     /// at 1024×1024 vs 10.4 GB at 2048×2048, i.e. ~1.07 GB per extra MP.
     static let gbPerExtraMegapixel = 1.1
 
-    static func estimatedRuntimeGB(model: ModelDescriptor, width: Int, height: Int) -> Double {
+    /// mflux downscales an edit's reference photo to at most 1024×1024
+    /// (`MAX_REFERENCE_AREA`), and its tokens ride along every step.
+    static let maxReferenceMegapixels = 1024.0 * 1024 / 1_000_000
+
+    static func estimatedRuntimeGB(
+        model: ModelDescriptor, width: Int, height: Int, referenceMegapixels: Double = 0
+    ) -> Double {
         let megapixels = Double(width * height) / 1_000_000
-        return model.approxRuntimeRAMGB + max(0, megapixels - 1) * gbPerExtraMegapixel
+        let reference = min(referenceMegapixels, maxReferenceMegapixels)
+        return model.approxRuntimeRAMGB + (max(0, megapixels - 1) + reference) * gbPerExtraMegapixel
     }
 
-    func assess(model: ModelDescriptor, width: Int, height: Int) -> Assessment {
+    func assess(model: ModelDescriptor, width: Int, height: Int, referenceMegapixels: Double = 0) -> Assessment {
         let availableGB = Self.currentFreeMemoryGB()
-        let requiredGB = Self.estimatedRuntimeGB(model: model, width: width, height: height) + reservedSystemGB
+        let requiredGB = Self.estimatedRuntimeGB(
+            model: model, width: width, height: height, referenceMegapixels: referenceMegapixels
+        ) + reservedSystemGB
         return Assessment(
             isLikelyToFit: availableGB >= requiredGB,
             estimatedRequiredGB: requiredGB,

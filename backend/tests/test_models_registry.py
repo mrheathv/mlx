@@ -47,6 +47,11 @@ def test_distilled_models_take_neither_guidance_nor_negative_prompts():
         assert spec.supports_negative_prompt is False
 
 
+def test_only_flux2_klein_models_edit_photos():
+    editors = {spec_id for spec_id, spec in MODEL_REGISTRY.items() if spec.supports_editing}
+    assert editors == {"flux2-klein-4b-4bit", "flux2-klein-9b-4bit"}
+
+
 def test_get_model_returns_spec():
     assert get_model("z-image-turbo-4bit").hf_repo == "filipstrand/Z-Image-Turbo-mflux-4bit"
 
@@ -68,6 +73,7 @@ def test_get_model_raises_for_unknown_id():
         ("approx_runtime_ram_gb", "approxRuntimeRAMGB"),
         ("supports_guidance_scale", "supportsGuidanceScale"),
         ("supports_negative_prompt", "supportsNegativePrompt"),
+        ("supports_editing", "supportsEditing"),
         ("default_steps", "defaultSteps"),
         ("max_recommended_steps", "maxRecommendedSteps"),
         ("default_guidance", "defaultGuidance"),

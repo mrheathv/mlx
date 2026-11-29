@@ -52,7 +52,8 @@ class Server:
             Path.home() / "Library" / "Application Support" / "MLXStudio" / "models"
         )
         self._active_engine: InferenceEngine | None = None
-        self._active_model_id: str | None = None
+        # (model id, editing): editing loads a different model class.
+        self._active_key: tuple[str, bool] | None = None
         self._cancel_events: dict[str, threading.Event] = {}
         self._lock = threading.Lock()  # guards engine swap; one generation at a time
 
@@ -88,6 +89,22 @@ class Server:
             ))
             return
 
+        editing = cmd.source_image is not None
+        if editing and not spec.supports_editing:
+            emit(protocol.error_event(
+                "editing_unsupported",
+                f"{spec.display_name} can't edit photos. Pick a FLUX.2 [klein] model.",
+                cmd.id,
+            ))
+            return
+        if editing and not Path(cmd.source_image).is_file():
+            emit(protocol.error_event(
+                "source_image_missing",
+                f"The photo to edit is no longer at {cmd.source_image}.",
+                cmd.id,
+            ))
+            return
+
         assessment = memory.assess(spec.approx_runtime_ram_gb)
         if not assessment.is_likely_to_fit:
             print(
@@ -102,18 +119,20 @@ class Server:
 
         try:
             with self._lock:
-                if self._active_model_id != spec.id:
+                key = (spec.id, editing)
+                if self._active_key != key:
                     emit(protocol.model_loading_event(cmd.id))
                     if self._active_engine is not None:
                         self._active_engine.unload()
                         self._active_engine = None
-                        self._active_model_id = None
+                        self._active_key = None
                     engine = _engine_for(spec.engine)
                     load_start = time.monotonic()
-                    engine.load(spec, weights_dir)
-                    _log(f"loaded {spec.id} in {time.monotonic() - load_start:.1f}s")
+                    engine.load(spec, weights_dir, editing=editing)
+                    mode = " for editing" if editing else ""
+                    _log(f"loaded {spec.id}{mode} in {time.monotonic() - load_start:.1f}s")
                     self._active_engine = engine
-                    self._active_model_id = spec.id
+                    self._active_key = key
 
                 assert self._active_engine is not None
                 start = time.monotonic()
@@ -132,6 +151,7 @@ class Server:
                     width=cmd.width,
                     height=cmd.height,
                     batch_size=cmd.batch_size,
+                    source_image=cmd.source_image,
                 )
 
                 images = self._active_engine.generate(params, Path(cmd.output_dir), on_step)
@@ -148,7 +168,8 @@ class Server:
         # Per-step time is the number to watch for thermal throttling on a
         # fanless Mac: it climbs across back-to-back images as clocks drop.
         _log(
-            f"generated {len(images)} image(s) with {spec.id} at {cmd.width}x{cmd.height}, "
+            f"{'edited' if editing else 'generated'} {len(images)} image(s) with {spec.id} "
+            f"at {cmd.width}x{cmd.height}, "
             f"{cmd.steps} steps: {elapsed:.1f}s ({elapsed / max(1, cmd.steps * len(images)):.2f} s/step)"
         )
         emit(protocol.result_event(

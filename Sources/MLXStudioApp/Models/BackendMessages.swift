@@ -27,6 +27,9 @@ enum BackendCommand {
             payload["seed"] = .int(Int(request.parameters.seed))
             payload["width"] = .int(request.parameters.width)
             payload["height"] = .int(request.parameters.height)
+            if let sourceImagePath = request.sourceImagePath {
+                payload["source_image"] = .string(sourceImagePath)
+            }
             payload["batch_size"] = .int(request.parameters.batchSize)
             payload["output_dir"] = .string(outputDirectory)
         case let .download(id, modelId):

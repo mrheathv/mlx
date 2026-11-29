@@ -34,15 +34,20 @@ class GenerationParams:
     width: int
     height: int
     batch_size: int
+    source_image: str | None = None
 
 
 class InferenceEngine(ABC):
     """One loaded model at a time. `load`/`unload` bracket residency in
     unified memory; `generate` assumes `load` has already happened.
+
+    `editing` selects the model variant: some families use a different
+    class for editing a photo than for generating from text (same weights),
+    so the server reloads when switching between the two.
     """
 
     @abstractmethod
-    def load(self, spec: ModelSpec, weights_dir: Path) -> None:
+    def load(self, spec: ModelSpec, weights_dir: Path, editing: bool = False) -> None:
         ...
 
     @abstractmethod

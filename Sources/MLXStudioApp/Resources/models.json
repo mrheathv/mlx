@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "generatedFrom": "backend/mlxstudio_backend/models.py (kept in sync by backend/tests/test_models_registry.py)",
   "models": [
     {
@@ -13,6 +13,7 @@
       "approxRuntimeRAMGB": 8.0,
       "supportsGuidanceScale": false,
       "supportsNegativePrompt": false,
+      "supportsEditing": true,
       "defaultSteps": 4,
       "maxRecommendedSteps": 8,
       "defaultGuidance": 1.0,
@@ -30,6 +31,7 @@
       "approxRuntimeRAMGB": 13.0,
       "supportsGuidanceScale": false,
       "supportsNegativePrompt": false,
+      "supportsEditing": true,
       "defaultSteps": 4,
       "maxRecommendedSteps": 8,
       "defaultGuidance": 1.0,
@@ -47,6 +49,7 @@
       "approxRuntimeRAMGB": 9.0,
       "supportsGuidanceScale": false,
       "supportsNegativePrompt": false,
+      "supportsEditing": false,
       "defaultSteps": 9,
       "maxRecommendedSteps": 16,
       "defaultGuidance": 0.0,

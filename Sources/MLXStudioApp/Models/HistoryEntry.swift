@@ -22,6 +22,10 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     /// versions without invalidating the index.
     var imageFilename: String
     var generationSeconds: Double?
+    /// For edits: filename of the original photo's copy, resolved against
+    /// the store's EditSources directory. nil for text-to-image (and for
+    /// every entry saved before editing existed).
+    var sourceImageFilename: String? = nil
 
     func asReusableRequest() -> GenerationRequest {
         var params = parameters

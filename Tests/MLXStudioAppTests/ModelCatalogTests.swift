@@ -23,6 +23,12 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertEqual(Set(tiers).count, 3, "expected one fast / one quality / one alternate model")
     }
 
+    func testOnlyKleinModelsEditPhotos() throws {
+        let catalog = try ModelCatalog.loadBundled()
+        let editors = Set(catalog.models.filter(\.supportsEditing).map(\.id))
+        XCTAssertEqual(editors, ["flux2-klein-4b-4bit", "flux2-klein-9b-4bit"])
+    }
+
     func testDistilledModelsHideGuidanceAndNegativePrompt() throws {
         let catalog = try ModelCatalog.loadBundled()
         for model in catalog.models {

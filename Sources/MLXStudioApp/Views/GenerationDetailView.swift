@@ -16,8 +16,19 @@ struct GenerationDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     metadataRow("Model", entry.modelDisplayName)
+                    if let original = galleryViewModel.sourceImageURL(for: entry) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Edited from")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            AsyncImageFromDisk(url: original)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: 160, maxHeight: 160)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                    }
                     Divider()
-                    metadataRow("Prompt", entry.prompt, multiline: true)
+                    metadataRow(entry.sourceImageFilename == nil ? "Prompt" : "Edit instruction", entry.prompt, multiline: true)
                     if !entry.negativePrompt.isEmpty {
                         metadataRow("Negative prompt", entry.negativePrompt, multiline: true)
                     }

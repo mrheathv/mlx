@@ -28,7 +28,7 @@ final class GenerationParametersTests: XCTestCase {
             id: "flux2-klein-4b-4bit", displayName: "FLUX.2 [klein] 4B", tier: .fast,
             engine: .mflux, family: "flux2_klein", hfRepo: "x/y",
             approxDownloadGB: 4.8, approxRuntimeRAMGB: 8, supportsGuidanceScale: false,
-            supportsNegativePrompt: false,
+            supportsNegativePrompt: false, supportsEditing: true,
             defaultSteps: 4, maxRecommendedSteps: 8, defaultGuidance: 1.0,
             defaultWidth: 1024, defaultHeight: 1024
         )
@@ -83,12 +83,30 @@ final class GenerationParametersTests: XCTestCase {
         let model = ModelDescriptor(
             id: "m", displayName: "m", tier: .fast, engine: .mflux, family: "flux2_klein", hfRepo: "x/y",
             approxDownloadGB: 4.8, approxRuntimeRAMGB: 8, supportsGuidanceScale: false,
-            supportsNegativePrompt: false, defaultSteps: 4, maxRecommendedSteps: 8, defaultGuidance: 1.0,
+            supportsNegativePrompt: false, supportsEditing: true,
+            defaultSteps: 4, maxRecommendedSteps: 8, defaultGuidance: 1.0,
             defaultWidth: 1024, defaultHeight: 1024
         )
         XCTAssertEqual(MemoryGuard.estimatedRuntimeGB(model: model, width: 768, height: 768), 8)
         let large = MemoryGuard.estimatedRuntimeGB(model: model, width: 1536, height: 1536)
         XCTAssertEqual(large, 8 + (1536.0 * 1536 / 1_000_000 - 1) * MemoryGuard.gbPerExtraMegapixel, accuracy: 0.001)
         XCTAssertGreaterThan(large, 9.4)
+
+        let edit = MemoryGuard.estimatedRuntimeGB(model: model, width: 1024, height: 1024, referenceMegapixels: 12)
+        XCTAssertEqual(
+            edit,
+            8 + (1024.0 * 1024 / 1_000_000 - 1 + MemoryGuard.maxReferenceMegapixels) * MemoryGuard.gbPerExtraMegapixel,
+            accuracy: 0.001,
+            "a 12 MP photo counts only up to mflux's 1 MP reference cap"
+        )
+    }
+
+    func testNearestShapeFollowsThePhoto() {
+        XCTAssertEqual(AspectRatioPreset.nearest(width: 4032, height: 3024), .landscape)      // iPhone, landscape
+        XCTAssertEqual(AspectRatioPreset.nearest(width: 3024, height: 4032), .portrait)       // iPhone, portrait
+        XCTAssertEqual(AspectRatioPreset.nearest(width: 6000, height: 4000), .photoLandscape) // 3:2 camera
+        XCTAssertEqual(AspectRatioPreset.nearest(width: 1179, height: 2556), .tall)           // phone screenshot
+        XCTAssertEqual(AspectRatioPreset.nearest(width: 3000, height: 3000), .square)
+        XCTAssertEqual(AspectRatioPreset.nearest(width: 3840, height: 2160), .widescreen)
     }
 }

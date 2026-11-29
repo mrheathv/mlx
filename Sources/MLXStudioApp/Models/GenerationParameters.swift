@@ -36,9 +36,24 @@ enum AspectRatioPreset: String, CaseIterable, Identifiable {
     case square = "1:1"
     case portrait = "3:4"
     case landscape = "4:3"
+    case photoPortrait = "2:3"
+    case photoLandscape = "3:2"
+    case tall = "9:16"
     case widescreen = "16:9"
 
     var id: String { rawValue }
+
+    /// The shape closest to a photo's aspect ratio, compared on a log scale
+    /// so that e.g. 2:1 and 1:2 are equally far from square. Used to give an
+    /// edited image the shape of the photo it came from.
+    static func nearest(width: Int, height: Int) -> AspectRatioPreset {
+        let target = log(Double(width) / Double(height))
+        return allCases.min { a, b in
+            let da = a.dimensions(), db = b.dimensions()
+            return abs(log(Double(da.width) / Double(da.height)) - target)
+                < abs(log(Double(db.width) / Double(db.height)) - target)
+        } ?? .square
+    }
 
     /// (width, height) for this shape at `size`. Standard is ~1 megapixel,
     /// the resolution these models are tuned for; other sizes scale both
@@ -50,6 +65,9 @@ enum AspectRatioPreset: String, CaseIterable, Identifiable {
         case .square: standard = (1024, 1024)
         case .portrait: standard = (896, 1152)
         case .landscape: standard = (1152, 896)
+        case .photoPortrait: standard = (832, 1248)
+        case .photoLandscape: standard = (1248, 832)
+        case .tall: standard = (720, 1280)
         case .widescreen: standard = (1280, 720)
         }
         func scaled(_ edge: Int) -> Int {

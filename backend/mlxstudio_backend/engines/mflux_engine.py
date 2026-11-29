@@ -9,6 +9,12 @@ wheel), and pinned to it in `backend/pyproject.toml`:
   entry says it supports is passed.
 - Each model has a `callbacks` registry; subscribers with `call_in_loop`
   are called once per denoising step.
+- Photo editing uses `Flux2KleinEdit` (mflux.models.flux2), which loads
+  the same klein weights through the same initializer but takes the photo
+  as `image_paths` (encoded at its own aspect ratio; output size is
+  `width`/`height`). It can't generate without a photo — with no
+  reference its predict step concatenates `None` — so plain generation
+  keeps using `Flux2Klein`, and switching between the two is a reload.
 
 Weights are loaded pre-quantized: `quantize=None` makes mflux use the bit
 width stored in the checkpoint's safetensors metadata.
@@ -49,14 +55,17 @@ class _ProgressRelay:
             self.on_step(t + 1, config.num_inference_steps)
 
 
-def _build_model(spec: ModelSpec, weights_dir: Path) -> Any:
+def _build_model(spec: ModelSpec, weights_dir: Path, editing: bool) -> Any:
     from mflux.models.common.config.model_config import ModelConfig
 
+    if editing and not spec.supports_editing:
+        raise MfluxEngineError(f"{spec.display_name} can't edit photos.")
     config = getattr(ModelConfig, spec.mflux_config)()
     if spec.family == "flux2_klein":
-        from mflux.models.flux2 import Flux2Klein
+        from mflux.models.flux2.variants import Flux2Klein, Flux2KleinEdit
 
-        return Flux2Klein(model_config=config, model_path=str(weights_dir))
+        model_class = Flux2KleinEdit if editing else Flux2Klein
+        return model_class(model_config=config, model_path=str(weights_dir))
     if spec.family == "z_image":
         from mflux.models.z_image import ZImageTurbo
 
@@ -84,19 +93,21 @@ class MfluxEngine(InferenceEngine):
     def __init__(self) -> None:
         self._model: Any = None
         self._spec: ModelSpec | None = None
+        self._editing = False
         self._progress = _ProgressRelay()
 
-    def load(self, spec: ModelSpec, weights_dir: Path) -> None:
+    def load(self, spec: ModelSpec, weights_dir: Path, editing: bool = False) -> None:
         try:
             import mflux  # noqa: F401
         except ImportError as exc:
             raise MfluxEngineError("mflux is not installed in the backend's Python environment.") from exc
 
-        model = _build_model(spec, weights_dir)
+        model = _build_model(spec, weights_dir, editing)
         _verify_checkpoint(model, spec, weights_dir)
         model.callbacks.register(self._progress)
         self._model = model
         self._spec = spec
+        self._editing = editing
 
     def generate(
         self,
@@ -106,6 +117,8 @@ class MfluxEngine(InferenceEngine):
     ) -> list[GeneratedImage]:
         if self._model is None or self._spec is None:
             raise MfluxEngineError("generate() called before load()")
+        if (params.source_image is not None) != self._editing:
+            raise MfluxEngineError("model was loaded for the other mode (generate vs. edit)")
 
         output_dir.mkdir(parents=True, exist_ok=True)
         images: list[GeneratedImage] = []
@@ -125,6 +138,8 @@ class MfluxEngine(InferenceEngine):
                     kwargs["guidance"] = params.guidance
                 if self._spec.supports_negative_prompt and params.negative_prompt:
                     kwargs["negative_prompt"] = params.negative_prompt
+                if params.source_image is not None:
+                    kwargs["image_paths"] = [params.source_image]
 
                 result = self._model.generate_image(**kwargs)
 
@@ -142,6 +157,7 @@ class MfluxEngine(InferenceEngine):
         # never resident at once.
         self._model = None
         self._spec = None
+        self._editing = False
         gc.collect()
         try:
             import mlx.core as mx

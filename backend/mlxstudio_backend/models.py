@@ -30,6 +30,8 @@ class ModelSpec:
     approx_runtime_ram_gb: float
     supports_guidance_scale: bool
     supports_negative_prompt: bool
+    # Instruction-based editing of a supplied photo (mflux's Flux2KleinEdit).
+    supports_editing: bool
     default_steps: int
     max_recommended_steps: int
     default_guidance: float
@@ -52,6 +54,7 @@ MODEL_REGISTRY: dict[str, ModelSpec] = {
             approx_runtime_ram_gb=8.0,
             supports_guidance_scale=False,
             supports_negative_prompt=False,
+            supports_editing=True,
             default_steps=4,
             max_recommended_steps=8,
             default_guidance=1.0,
@@ -70,6 +73,7 @@ MODEL_REGISTRY: dict[str, ModelSpec] = {
             approx_runtime_ram_gb=13.0,
             supports_guidance_scale=False,
             supports_negative_prompt=False,
+            supports_editing=True,
             default_steps=4,
             max_recommended_steps=8,
             default_guidance=1.0,
@@ -88,6 +92,7 @@ MODEL_REGISTRY: dict[str, ModelSpec] = {
             approx_runtime_ram_gb=9.0,
             supports_guidance_scale=False,
             supports_negative_prompt=False,
+            supports_editing=False,
             default_steps=9,
             max_recommended_steps=16,
             default_guidance=0.0,

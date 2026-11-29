@@ -34,6 +34,13 @@ Homebrew or a virtualenv:
    klein 4B is the smallest and fastest — a good first test.
 3. **Generate.**
 
+**Editing a photo:** with a FLUX.2 [klein] model selected, use **Choose
+Photo…** in the *Edit a photo* section (or drag an image onto the form),
+then describe the change in the prompt — e.g. "make it a watercolor
+painting" or "add snow". The output keeps the photo's shape; the Size
+control still applies. iPhone HEIC photos work. The original is kept with
+the result in the gallery. Z-Image Turbo can't edit photos.
+
 If something fails, **Help → Show Logs in Finder** opens
 `~/Library/Logs/MLXStudio/` — `setup.log` and `backend.log` contain the
 details (Python tracebacks included). The first lines of `backend.log` after
@@ -97,5 +104,5 @@ their metadata in `Generations/` and `history.json` next to them.
 
 ## Out of scope for v1
 
-Image-to-image, inpainting, outpainting, ControlNet/LoRA, upscaling,
-iCloud sync — see ARCHITECTURE.md §7.
+Inpainting, outpainting, ControlNet/LoRA, upscaling, iCloud sync — see
+ARCHITECTURE.md §7.

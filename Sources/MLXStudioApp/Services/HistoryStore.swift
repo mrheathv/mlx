@@ -20,6 +20,9 @@ final class HistoryStore {
 
     let rootDirectory: URL
     let imagesDirectory: URL
+    /// Imported copies of photos picked for editing; history entries refer
+    /// to them by filename.
+    let sourcesDirectory: URL
     private let indexFileURL: URL
     private let fileManager: FileManager
     private let queue = DispatchQueue(label: "com.mlxstudio.historystore", qos: .userInitiated)
@@ -44,9 +47,11 @@ final class HistoryStore {
         }
         self.rootDirectory = root
         self.imagesDirectory = root.appendingPathComponent("Generations", isDirectory: true)
+        self.sourcesDirectory = root.appendingPathComponent("EditSources", isDirectory: true)
         self.indexFileURL = root.appendingPathComponent("history.json")
 
         try fileManager.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: sourcesDirectory, withIntermediateDirectories: true)
 
         if fileManager.fileExists(atPath: indexFileURL.path) {
             let data = try Data(contentsOf: indexFileURL)
@@ -71,6 +76,34 @@ final class HistoryStore {
 
     func imageURL(for entry: HistoryEntry) -> URL {
         imagesDirectory.appendingPathComponent(entry.imageFilename)
+    }
+
+    /// The original photo an edit was made from, if it still exists.
+    func sourceImageURL(for entry: HistoryEntry) -> URL? {
+        guard let filename = entry.sourceImageFilename else { return nil }
+        let url = sourcesDirectory.appendingPathComponent(filename)
+        return fileManager.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Copies a user-picked photo into `sourcesDirectory` as a PNG (see
+    /// `SourceImageImporter`) and returns the copy and its pixel size.
+    func importSourceImage(from url: URL) throws -> (url: URL, width: Int, height: Int) {
+        let destination = sourcesDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        let size = try SourceImageImporter.importImage(at: url, to: destination)
+        return (destination, size.width, size.height)
+    }
+
+    /// Deletes an imported photo unless a history entry still refers to it,
+    /// e.g. when the user picks a different photo before generating.
+    func discardSourceIfUnreferenced(_ url: URL) {
+        queue.sync {
+            removeSourceIfUnreferenced(filename: url.lastPathComponent)
+        }
+    }
+
+    private func removeSourceIfUnreferenced(filename: String) {
+        guard !cachedEntries.contains(where: { $0.sourceImageFilename == filename }) else { return }
+        try? fileManager.removeItem(at: sourcesDirectory.appendingPathComponent(filename))
     }
 
     /// Takes ownership of the file at `sourceImageURL` (moving it into the
@@ -105,6 +138,11 @@ final class HistoryStore {
             }
             cachedEntries.remove(at: index)
             try persist()
+            // Every image in an edited batch shares one source photo, so it
+            // goes only with the last of them.
+            if let source = entry.sourceImageFilename {
+                removeSourceIfUnreferenced(filename: source)
+            }
         }
     }
 

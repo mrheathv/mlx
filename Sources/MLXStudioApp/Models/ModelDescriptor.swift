@@ -25,6 +25,7 @@ struct ModelDescriptor: Codable, Identifiable, Hashable {
     let approxRuntimeRAMGB: Double
     let supportsGuidanceScale: Bool
     let supportsNegativePrompt: Bool
+    let supportsEditing: Bool
     let defaultSteps: Int
     let maxRecommendedSteps: Int
     let defaultGuidance: Double

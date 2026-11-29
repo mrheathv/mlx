@@ -17,12 +17,16 @@ class FakeEngine(InferenceEngine):
 
     def __init__(self):
         self.loaded_with = None
+        self.editing = None
+        self.last_params = None
         self.unloaded = False
 
-    def load(self, spec, weights_dir):
+    def load(self, spec, weights_dir, editing=False):
         self.loaded_with = (spec.id, weights_dir)
+        self.editing = editing
 
     def generate(self, params: GenerationParams, output_dir: Path, on_step):
+        self.last_params = params
         on_step(1, 2)
         on_step(2, 2)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -39,7 +43,7 @@ class HangingEngine(InferenceEngine):
     can be exercised without either racing ahead of the polling test
     thread or spinning long enough to make the test slow."""
 
-    def load(self, spec, weights_dir):
+    def load(self, spec, weights_dir, editing=False):
         pass
 
     def generate(self, params, output_dir, on_step):
@@ -233,3 +237,78 @@ def test_partial_download_is_not_treated_as_downloaded(tmp_path, monkeypatch, co
     srv.handle(cmd, emit)
 
     assert [e["code"] for e in events] == ["model_not_downloaded"]
+
+
+# -- photo editing -------------------------------------------------------
+
+def mark_downloaded(srv, model_id):
+    weights_dir = srv.weights_dir(model_id)
+    weights_dir.mkdir(parents=True, exist_ok=True)
+    (weights_dir / server_module.DOWNLOAD_COMPLETE_MARKER).touch()
+
+
+def edit_command(tmp_path, request_id, model="flux2-klein-4b-4bit", source_image=None):
+    return protocol.GenerateCommand(
+        id=request_id, model=model, prompt="make it snow", negative_prompt="",
+        steps=4, guidance=1.0, seed=3, width=64, height=64, batch_size=1,
+        output_dir=str(tmp_path / "out"), source_image=source_image,
+    )
+
+
+def test_edit_loads_the_editing_variant_and_passes_the_photo(tmp_path, monkeypatch, collected_events):
+    events, emit = collected_events
+    engine = FakeEngine()
+    srv = make_server(tmp_path, monkeypatch, engine)
+    photo = tmp_path / "photo.png"
+    photo.write_bytes(b"png")
+
+    srv.handle(edit_command(tmp_path, "req-1", source_image=str(photo)), emit)
+
+    assert [e["type"] for e in events] == ["model_loading", "progress", "progress", "result"]
+    assert engine.editing is True
+    assert engine.last_params.source_image == str(photo)
+
+
+def test_switching_between_generate_and_edit_reloads_the_model(tmp_path, monkeypatch, collected_events):
+    events, emit = collected_events
+    engines = []
+
+    def new_engine(name):
+        engines.append(FakeEngine())
+        return engines[-1]
+
+    srv = server_module.Server(weights_cache_root=tmp_path / "models")
+    mark_downloaded(srv, "flux2-klein-4b-4bit")
+    monkeypatch.setattr(server_module, "_engine_for", new_engine)
+    photo = tmp_path / "photo.png"
+    photo.write_bytes(b"png")
+
+    srv.handle(edit_command(tmp_path, "gen-1"), emit)                            # generate
+    srv.handle(edit_command(tmp_path, "edit-1", source_image=str(photo)), emit)  # edit: reload
+    srv.handle(edit_command(tmp_path, "edit-2", source_image=str(photo)), emit)  # edit again: no reload
+
+    loading = [e["id"] for e in events if e["type"] == "model_loading"]
+    assert loading == ["gen-1", "edit-1"]
+    assert [e.editing for e in engines] == [False, True]
+    assert engines[0].unloaded
+
+
+def test_edit_with_a_model_that_cannot_edit_is_rejected(tmp_path, monkeypatch, collected_events):
+    events, emit = collected_events
+    srv = make_server(tmp_path, monkeypatch, FakeEngine())
+    mark_downloaded(srv, "z-image-turbo-4bit")
+    photo = tmp_path / "photo.png"
+    photo.write_bytes(b"png")
+
+    srv.handle(edit_command(tmp_path, "req-1", model="z-image-turbo-4bit", source_image=str(photo)), emit)
+
+    assert [(e["type"], e["code"]) for e in events] == [("error", "editing_unsupported")]
+
+
+def test_edit_with_a_missing_photo_is_rejected(tmp_path, monkeypatch, collected_events):
+    events, emit = collected_events
+    srv = make_server(tmp_path, monkeypatch, FakeEngine())
+
+    srv.handle(edit_command(tmp_path, "req-1", source_image=str(tmp_path / "gone.png")), emit)
+
+    assert [(e["type"], e["code"]) for e in events] == [("error", "source_image_missing")]

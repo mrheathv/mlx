@@ -16,6 +16,11 @@ final class GenerationViewModel: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published var pendingMemoryWarning: MemoryGuard.Assessment?
     @Published private(set) var lastCompletedEntries: [HistoryEntry] = []
+    /// Photo to edit: an imported copy in the history store's EditSources
+    /// directory. nil means plain text-to-image.
+    @Published private(set) var editPhotoURL: URL?
+    @Published private(set) var editPhotoError: String?
+    private var editPhotoPixels: (width: Int, height: Int)?
 
     let modelManager: ModelManager
     private let client: InferenceBackendClient
@@ -35,12 +40,47 @@ final class GenerationViewModel: ObservableObject {
         )
     }
 
-    /// Loads a past generation's settings back into the form (gallery "reuse").
+    /// Loads a past generation's settings back into the form (gallery
+    /// "reuse"), including the original photo if it was an edit.
     func reuse(_ entry: HistoryEntry) {
         modelManager.selectedModelId = entry.modelId
         prompt = entry.prompt
         negativePrompt = entry.negativePrompt
         parameters = entry.parameters
+        replaceEditPhoto(with: historyStore.sourceImageURL(for: entry), pixels: nil)
+    }
+
+    /// Imports the photo and switches the output shape to the one closest
+    /// to it, keeping the chosen Size.
+    func setEditPhoto(from url: URL) {
+        do {
+            let imported = try historyStore.importSourceImage(from: url)
+            replaceEditPhoto(with: imported.url, pixels: (imported.width, imported.height))
+            let size = AspectRatioPreset.preset(width: parameters.width, height: parameters.height)?.1 ?? .standard
+            let dims = AspectRatioPreset.nearest(width: imported.width, height: imported.height).dimensions(size)
+            parameters.width = dims.width
+            parameters.height = dims.height
+        } catch {
+            editPhotoError = error.localizedDescription
+        }
+    }
+
+    func clearEditPhoto() {
+        replaceEditPhoto(with: nil, pixels: nil)
+    }
+
+    /// True when a photo is attached but the selected model can't edit.
+    var editPhotoNeedsEditingModel: Bool {
+        editPhotoURL != nil && !(modelManager.selectedModel?.supportsEditing ?? false)
+    }
+
+    private func replaceEditPhoto(with url: URL?, pixels: (width: Int, height: Int)?) {
+        if let previous = editPhotoURL, previous != url {
+            historyStore.discardSourceIfUnreferenced(previous)
+        }
+        editPhotoURL = url
+        editPhotoPixels = pixels
+        editPhotoError = nil
     }
 
     /// Steps and guidance are model-specific, so they reset to the new
@@ -57,14 +97,28 @@ final class GenerationViewModel: ObservableObject {
             if case .failed = phase { return true }
             return false
         }
-        return !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && modelManager.selectedModel != nil
+        return !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && modelManager.selectedModel != nil
+            && !editPhotoNeedsEditingModel
     }
 
     func submit(forceIgnoreMemoryWarning: Bool = false) {
         guard let model = modelManager.selectedModel else { return }
 
+        let editPhotoPath = model.supportsEditing ? editPhotoURL?.path : nil
+
         if !forceIgnoreMemoryWarning {
-            let assessment = memoryGuard.assess(model: model, width: parameters.width, height: parameters.height)
+            // A reused edit's photo size isn't known until re-picked, so
+            // assume the reference is at mflux's 1 MP cap.
+            let referenceMegapixels = editPhotoPath == nil
+                ? 0
+                : editPhotoPixels.map { Double($0.width * $0.height) / 1_000_000 } ?? MemoryGuard.maxReferenceMegapixels
+            let assessment = memoryGuard.assess(
+                model: model,
+                width: parameters.width,
+                height: parameters.height,
+                referenceMegapixels: referenceMegapixels
+            )
             if !assessment.isLikelyToFit {
                 pendingMemoryWarning = assessment
                 return
@@ -75,7 +129,8 @@ final class GenerationViewModel: ObservableObject {
             modelId: model.id,
             prompt: prompt,
             negativePrompt: model.supportsNegativePrompt ? negativePrompt : "",
-            parameters: parameters
+            parameters: parameters,
+            sourceImagePath: editPhotoPath
         )
         activeRequestId = request.id
         phase = .loadingModel
@@ -137,7 +192,8 @@ final class GenerationViewModel: ObservableObject {
                 parameters: request.parameters,
                 seedUsed: image.seed,
                 imageFilename: sourceURL.lastPathComponent,
-                generationSeconds: generationSeconds
+                generationSeconds: generationSeconds,
+                sourceImageFilename: request.sourceImagePath.map { URL(fileURLWithPath: $0).lastPathComponent }
             )
             if let saved = try? historyStore.record(entry, sourceImageURL: sourceURL) {
                 newEntries.append(saved)

@@ -8,18 +8,23 @@ struct GenerationRequest: Codable, Hashable, Identifiable {
     var prompt: String
     var negativePrompt: String
     var parameters: GenerationParameters
+    /// Photo to edit (an imported copy under the history store's
+    /// EditSources directory); nil for plain text-to-image.
+    var sourceImagePath: String?
 
     init(
         id: UUID = UUID(),
         modelId: String,
         prompt: String,
         negativePrompt: String = "",
-        parameters: GenerationParameters
+        parameters: GenerationParameters,
+        sourceImagePath: String? = nil
     ) {
         self.id = id
         self.modelId = modelId
         self.prompt = prompt
         self.negativePrompt = negativePrompt
         self.parameters = parameters
+        self.sourceImagePath = sourceImagePath
     }
 }

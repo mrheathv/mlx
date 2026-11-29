@@ -28,6 +28,8 @@ class GenerateCommand:
     height: int
     batch_size: int
     output_dir: str
+    # Absolute path of a photo to edit; None for plain text-to-image.
+    source_image: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,13 @@ def parse_command(line: str) -> Command:
             missing = [f for f in _REQUIRED_GENERATE_FIELDS if f not in payload]
             if missing:
                 raise ProtocolError(f"generate command missing fields: {missing}")
-            return GenerateCommand(**{f: payload[f] for f in _REQUIRED_GENERATE_FIELDS})
+            source_image = payload.get("source_image")
+            if source_image is not None and not isinstance(source_image, str):
+                raise ProtocolError("source_image must be a path string")
+            return GenerateCommand(
+                **{f: payload[f] for f in _REQUIRED_GENERATE_FIELDS},
+                source_image=source_image,
+            )
         if command_type == "download":
             return DownloadCommand(id=payload["id"], model=payload["model"])
         if command_type == "cancel":

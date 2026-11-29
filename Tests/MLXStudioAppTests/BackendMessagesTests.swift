@@ -31,6 +31,27 @@ final class BackendMessagesTests: XCTestCase {
         XCTAssertEqual(json["output_dir"] as? String, "/tmp/out")
     }
 
+    func testGenerateCommandSendsSourceImageOnlyForEdits() throws {
+        let params = GenerationParameters(
+            steps: 4, guidanceScale: 1.0, width: 1152, height: 896, batchSize: 1, seed: 1, seedLocked: false
+        )
+        let plain = GenerationRequest(modelId: "flux2-klein-4b-4bit", prompt: "a cat", parameters: params)
+        let edit = GenerationRequest(
+            modelId: "flux2-klein-4b-4bit", prompt: "make it snow", parameters: params,
+            sourceImagePath: "/tmp/EditSources/photo.png"
+        )
+
+        func payload(_ request: GenerationRequest) throws -> [String: Any] {
+            let data = try BackendCommand.generate(
+                id: request.id, modelId: request.modelId, request: request, outputDirectory: "/tmp/out"
+            ).encodedLine()
+            return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+
+        XCTAssertNil(try payload(plain)["source_image"])
+        XCTAssertEqual(try payload(edit)["source_image"] as? String, "/tmp/EditSources/photo.png")
+    }
+
     func testCancelCommandEncodesIdOnly() throws {
         let id = UUID()
         let data = try BackendCommand.cancel(id: id).encodedLine()

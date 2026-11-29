@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PromptFormView: View {
     @EnvironmentObject private var generationViewModel: GenerationViewModel
@@ -10,12 +12,18 @@ struct PromptFormView: View {
                 ModelPickerView()
             }
 
+            if showsEditSection {
+                editPhotoSection
+            }
+
             Section("Prompt") {
                 TextEditor(text: $generationViewModel.prompt)
                     .frame(minHeight: 90)
                     .overlay(alignment: .topLeading) {
                         if generationViewModel.prompt.isEmpty {
-                            Text("Describe the image you want…")
+                            Text(generationViewModel.editPhotoURL == nil
+                                 ? "Describe the image you want…"
+                                 : "Describe the change, e.g. “make it a watercolor painting”…")
                                 .foregroundStyle(.tertiary)
                                 .padding(.top, 8)
                                 .padding(.leading, 5)
@@ -99,6 +107,66 @@ struct PromptFormView: View {
             }
         }
         .formStyle(.grouped)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first(where: \.isFileURL) else { return false }
+            generationViewModel.setEditPhoto(from: url)
+            return true
+        }
+    }
+
+    private var showsEditSection: Bool {
+        (modelManager.selectedModel?.supportsEditing ?? false) || generationViewModel.editPhotoURL != nil
+    }
+
+    private var editPhotoSection: some View {
+        Section("Edit a photo") {
+            if let photo = generationViewModel.editPhotoURL {
+                HStack(alignment: .top, spacing: 12) {
+                    AsyncImageFromDisk(url: photo)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 120, maxHeight: 120)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("The prompt describes what to change. The output keeps the photo's shape.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button("Replace…") { chooseEditPhoto() }
+                            Button("Remove", role: .destructive) { generationViewModel.clearEditPhoto() }
+                        }
+                    }
+                }
+                if generationViewModel.editPhotoNeedsEditingModel {
+                    Label(
+                        "\(modelManager.selectedModel?.displayName ?? "This model") can't edit photos. Pick a FLUX.2 [klein] model, or remove the photo.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.orange)
+                }
+            } else {
+                HStack {
+                    Button("Choose Photo…") { chooseEditPhoto() }
+                    Text("or drop an image here")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let error = generationViewModel.editPhotoError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func chooseEditPhoto() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose a photo to edit"
+        if panel.runModal() == .OK, let url = panel.url {
+            generationViewModel.setEditPhoto(from: url)
+        }
     }
 
     private var isGenerating: Bool {

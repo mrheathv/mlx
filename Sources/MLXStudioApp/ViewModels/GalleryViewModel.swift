@@ -20,6 +20,10 @@ final class GalleryViewModel: ObservableObject {
         historyStore.imageURL(for: entry)
     }
 
+    func sourceImageURL(for entry: HistoryEntry) -> URL? {
+        historyStore.sourceImageURL(for: entry)
+    }
+
     func delete(_ entry: HistoryEntry) {
         try? historyStore.delete(id: entry.id)
         if selectedEntry?.id == entry.id {

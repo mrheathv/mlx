@@ -1,3 +1,6 @@
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import MLXStudioApp
 
@@ -104,5 +107,75 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertTrue(request.parameters.seedLocked)
         XCTAssertEqual(request.modelId, entry.modelId)
         XCTAssertEqual(request.prompt, entry.prompt)
+    }
+
+    // MARK: - Photos for editing
+
+    /// Writes a real JPEG (the importer decodes it, so a fake won't do).
+    private func makeJPEG(width: Int, height: Int) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        context.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let image = try XCTUnwrap(context.makeImage())
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return url
+    }
+
+    func testImportSourceImageWritesAPNGCopyAndCapsItsSize() throws {
+        let jpeg = try makeJPEG(width: 4000, height: 3000)
+        defer { try? FileManager.default.removeItem(at: jpeg) }
+
+        let imported = try store.importSourceImage(from: jpeg)
+
+        XCTAssertEqual(imported.url.deletingLastPathComponent().standardizedFileURL, store.sourcesDirectory.standardizedFileURL)
+        XCTAssertEqual(imported.url.pathExtension, "png")
+        XCTAssertEqual(max(imported.width, imported.height), SourceImageImporter.maxPixelSize)
+        XCTAssertEqual(imported.width, 2048)
+        XCTAssertEqual(imported.height, 1536)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: jpeg.path), "the original is copied, not moved")
+    }
+
+    func testImportRejectsFilesThatAreNotImages() throws {
+        let notAnImage = try makeSourceImage(named: "\(UUID().uuidString).txt")
+        XCTAssertThrowsError(try store.importSourceImage(from: notAnImage))
+    }
+
+    func testSourcePhotoIsKeptUntilTheLastEditUsingItIsDeleted() throws {
+        let photo = try store.importSourceImage(from: try makeJPEG(width: 64, height: 48)).url
+        var first = makeEntry(imageFilename: "a.png")
+        first.sourceImageFilename = photo.lastPathComponent
+        var second = makeEntry(imageFilename: "b.png")
+        second.sourceImageFilename = photo.lastPathComponent
+        let savedFirst = try store.record(first, sourceImageURL: makeSourceImage(named: "a.png"))
+        let savedSecond = try store.record(second, sourceImageURL: makeSourceImage(named: "b.png"))
+
+        XCTAssertEqual(store.sourceImageURL(for: savedFirst), photo)
+
+        try store.delete(id: savedFirst.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: photo.path), "still used by the second edit")
+
+        try store.delete(id: savedSecond.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: photo.path))
+    }
+
+    func testDiscardingAnUnusedImportDeletesIt() throws {
+        let photo = try store.importSourceImage(from: try makeJPEG(width: 64, height: 48)).url
+        store.discardSourceIfUnreferenced(photo)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: photo.path))
+    }
+
+    func testEntriesSavedBeforeEditingExistedStillDecode() throws {
+        // history.json written by earlier versions has no sourceImageFilename key.
+        let entry = makeEntry(imageFilename: "old.png")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder.mlxStudio.encode(entry)) as? [String: Any])
+        json.removeValue(forKey: "sourceImageFilename")
+        let decoded = try JSONDecoder.mlxStudio.decode(HistoryEntry.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(decoded.sourceImageFilename)
     }
 }
